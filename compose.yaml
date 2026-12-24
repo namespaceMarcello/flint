@@ -1,0 +1,70 @@
+# Campfire, Fizzy and Writebook on this computer, reachable only from it, and the two command lines the bot uses.
+# Each app listens inside on the port it has outside, so the links it writes open in both places. They're made for a
+# server of their own and start a process for every CPU, which here would take gigabytes, hence one of each.
+
+name: flint
+
+services:
+  campfire:
+    container_name: flint-campfire
+    image: ghcr.io/basecamp/once-campfire@sha256:03623bf668f3c22b8679604f0a43fd7a4e105513811c281d70ccd9b4a700b9ca
+    environment:
+      SECRET_KEY_BASE: ${CAMPFIRE_SECRET}
+      DISABLE_SSL: "true"
+      HTTP_PORT: 4301
+      WEB_CONCURRENCY: 1
+      JOB_CONCURRENCY: 1
+    ports: [ "127.0.0.1:4301:4301" ]
+    volumes: [ "campfire:/rails/storage" ]
+    logging: { options: { max-size: 10m } } # The bot looks at every room each second, and every look is logged
+    cpuset: ${FLINT_CPUS:-}
+    mem_limit: 700m
+
+  fizzy:
+    container_name: flint-fizzy
+    image: ghcr.io/basecamp/fizzy@sha256:d8c69bbe2e3679dc8e119fc7d4b9857eea7cab2b0fe5de807e46d1dc96783b23
+    environment:
+      SECRET_KEY_BASE: ${FIZZY_SECRET}
+      DISABLE_SSL: "true"
+      BASE_URL: http://fizzy.localhost:4302
+      HTTP_PORT: 4302
+      WEB_CONCURRENCY: 1
+      JOB_CONCURRENCY: 1
+    ports: [ "127.0.0.1:4302:4302" ]
+    volumes: [ "fizzy:/rails/storage" ]
+    networks: { default: { aliases: [ fizzy.localhost ] } }
+    cpuset: ${FLINT_CPUS:-}
+    mem_limit: 1000m
+
+  writebook:
+    container_name: flint-writebook
+    image: ghcr.io/basecamp/writebook@sha256:5cd6af38da22d894b3d71a9f8427855d6d21a0942b3ff98a554712dcbbc1c2e9
+    environment:
+      SECRET_KEY_BASE: ${WRITEBOOK_SECRET}
+      DISABLE_SSL: "true"
+      HTTP_PORT: 4303
+      WEB_CONCURRENCY: 1
+    ports: [ "127.0.0.1:4303:4303" ]
+    volumes: [ "writebook:/rails/storage" ]
+    cpuset: ${WRITEBOOK_CPUS:-0,1} # It starts a job worker for every two CPUs it sees, and has no setting for it
+    mem_limit: 650m
+
+  # Writebook's command line sends its token over plain http only to localhost, so it lives in Writebook's network.
+  cli:
+    container_name: flint-cli
+    build: ./cli
+    platform: linux/amd64
+    command: sleep infinity
+    init: true
+    user: "1000:1000"
+    environment: { WRITEBOOK_NO_KEYRING: 1 }
+    network_mode: service:writebook
+    volumes: [ "cli:/home" ]
+    cpuset: ${FLINT_CPUS:-}
+    mem_limit: 150m
+
+volumes:
+  campfire:
+  fizzy:
+  writebook:
+  cli:
